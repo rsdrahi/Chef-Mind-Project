@@ -78,6 +78,48 @@ async function run() {
         })
 
 
+        // data fetch form mealdb
+
+        app.get('/seed', async (req: Request, res: Response) => {
+            const response = await fetch('https://www.themealdb.com/api/json/v1/1/search.php?s=');
+            const data = await response.json();
+            const recipes = data.meals.map((meal: any) => {
+                // ingreadients Array
+
+                const ingredients: string[] = [];
+                for (let i = 1; i <= 20; i++) {
+                    const ingredient = meal[`strIngredient${i}`];
+                    if (ingredient && ingredient.trim() !== "") {
+                        ingredients.push(ingredient);
+                    }
+                }
+                // instruction array
+                const instructions = meal.strInstructions
+                    .split(".")
+                    .map((step: string) => step.trim())
+                    .filter((step: string) => step !== "");
+
+                return {
+                    title: meal.strMeal,
+                    image: meal.strMealThumb,
+                    category: meal.strCategory,
+                    cuisine: meal.strArea,
+                    description: meal.strInstructions,
+                    ingredients,
+                    instructions,
+                    difficulty: "Medium",
+                    cookingTime: 30,
+                    servings: 4,
+                    featured: false,
+                    tags: [],
+                    createdAt: new Date(),
+                    updatedAt: new Date(),
+                }
+            })
+            const result = await recipeCollection.insertMany(recipes);
+            res.send(result);
+        })
+
         console.log("Pinged your deployment. You successfully connected to MongoDB!");
     } finally {
     }
