@@ -2,6 +2,7 @@ import { MongoClient, ObjectId, ServerApiVersion } from "mongodb";
 import express, { type Request, type Response } from 'express';
 import dotenv from 'dotenv';
 import cors from 'cors';
+import { title } from "node:process";
 
 dotenv.config();
 const app = express();
@@ -31,6 +32,7 @@ async function run() {
 
         const database = client.db('food-recipe');
         const recipeCollection = database.collection('recipes');
+        const savedRecipeCollection = database.collection('savedRecipes');
 
         app.post('/recipes', async (req: Request, res: Response) => {
             const recipe = {
@@ -43,8 +45,61 @@ async function run() {
         });
 
         app.get('/recipes', async (req: Request, res: Response) => {
-            const recipes = await recipeCollection.find({}).toArray();
-            res.send(recipes);
+            const search = req.query.search?.toString() || "";
+            const category = req.query.category?.toString() || "";
+            const cuisine = req.query.cuisine?.toString() || "";
+            const difficulty = req.query.difficulty?.toString() || "";
+            const sort = req.query.sort?.toString() || "latest";
+            const page = Number(req.query.page) || 1;
+            const limit = Number(req.query.limit) || 10;
+            const skip = (page - 1) * limit;
+
+            const query: any = {};
+            if (search) {
+                query.title = {
+                    $regex: search,
+                    $options: "i",
+                };
+            }
+            if (category) {
+                query.category = category;
+            }
+            if (cuisine) {
+                query.cuisine = cuisine;
+            }
+            if (difficulty) {
+                query.difficulty = difficulty;
+            }
+
+            let sortOption: any = {};
+
+            if (sort === "titleAsc") {
+                sortOption = { title: 1 };
+            }
+            else if (sort === "titleDsc") {
+                sortOption = { title: -1 };
+            }
+            else if (sort === "oldest") {
+                sortOption = { createdAt: 1 };
+            }
+            else {
+                sortOption = { createdAt: -1 };
+            }
+
+            const totalRecipies = await recipeCollection.countDocuments(query);
+            const recipes = await recipeCollection
+                .find(query)
+                .sort(sortOption)
+                .skip(skip)
+                .limit(limit)
+                .toArray();
+            res.send({
+                success: true,
+                currentPage: page,
+                totalPages: Math.ceil(totalRecipies / limit),
+                totalRecipies,
+                recipes,
+            })
         });
 
         // featured
@@ -118,6 +173,58 @@ async function run() {
             })
             const result = await recipeCollection.insertMany(recipes);
             res.send(result);
+        })
+
+        // saved Recipes 
+
+        app.post('/saved-recipes', async (req: Request, res: Response) => {
+            const savedRecipes = {
+                recipeId: req.body.recipeId,
+                userEmail: req.body.userEmail,
+                savedAt: new Date(),
+            };
+
+            const alreadySaved = await savedRecipeCollection.findOne({
+                recipeId: savedRecipes.recipeId,
+                userEmail: savedRecipes.userEmail,
+            });
+            if (alreadySaved) {
+                return res.status(400).send({
+                    success: false,
+                    message: "Recipe already saved"
+                })
+            }
+
+            const result = await savedRecipeCollection.insertOne(savedRecipes);
+            res.send({
+                success: true,
+                message: "Recipe saved successfully",
+                result,
+            })
+        })
+
+        app.get('/saved-recipes', async (req: Request, res: Response) => {
+            const email = req.query.email?.toString();
+
+            const savedRecipe = await savedRecipeCollection.aggregate([
+                {
+                    $match: {
+                        userEmail: email,
+                    },
+                },
+                {
+                    $lookup: {
+                        from: "recipes",
+                        localField: "recipesId",
+                        foreignField: "_id",
+                        as: "recipe",
+                    },
+                },
+                {
+                    $unwind: "$recipe",
+                },
+            ]).toArray();
+            res.send(savedRecipe);
         })
 
         console.log("Pinged your deployment. You successfully connected to MongoDB!");
