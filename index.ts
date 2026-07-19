@@ -11,6 +11,7 @@ const uri = process.env.MONGO_DB_URI as string;
 const allowedOrigins = [
     process.env.FRONTEND_URL || 'http://localhost:3000',
     'http://localhost:3000',
+    'https://chef-mind-theta.vercel.app',
 ];
 
 app.use(cors({
